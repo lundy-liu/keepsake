@@ -26,7 +26,9 @@ class PromptContextProvider:
         relevant_memories: list[str] | None = None,
         affect_summary: str = "",
         tools: list[str] | None = None,
+        prompt_version: str | None = None,
     ) -> None:
+        self.prompt_version = prompt_version
         self.persona = persona
         self.recent_turns = recent_turns or []
         self.relevant_memories = relevant_memories or []
@@ -34,7 +36,7 @@ class PromptContextProvider:
         self.tools = tools or []
 
     async def build(self, ctx: ChatContext) -> ContextBundle:
-        version = ctx.version or DEFAULT_VERSION
+        version = self.prompt_version or ctx.version or DEFAULT_VERSION
         system_prompt = render_prompt(
             "react",
             version=version,

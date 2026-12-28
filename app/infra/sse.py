@@ -16,6 +16,7 @@ from uuid import uuid4
 from fastapi.responses import StreamingResponse
 
 from app.contracts import ChatContext, ReActRunner
+from app.infra.logger import log_context
 
 SSE_HEADERS = {
     "Cache-Control": "no-cache",
@@ -71,37 +72,38 @@ async def stream_react_events(
     }
     answer_parts: list[str] = []
 
-    yield emitter.emit("response.created", {"response": dict(response_meta)})
-    try:
-        async for item in runner.stream(ctx):
-            if await is_disconnected():
-                return
-            if item.event == "response.output_text.delta":
-                answer_parts.append(item.data.get("delta", ""))
-            yield emitter.emit(item.event, item.data)
-    except asyncio.CancelledError:
-        raise
-    except Exception as exc:  # Report mid-stream failures instead of silently closing the stream
-        yield emitter.emit("error", {"message": str(exc)})
-        yield emitter.emit("response.failed", {"response": {**response_meta, "status": "failed"}})
-        return
+    with log_context(session_id=ctx.session_id, message_id=ctx.message_id):
+        yield emitter.emit("response.created", {"response": dict(response_meta)})
+        try:
+            async for item in runner.stream(ctx):
+                if await is_disconnected():
+                    return
+                if item.event == "response.output_text.delta":
+                    answer_parts.append(item.data.get("delta", ""))
+                yield emitter.emit(item.event, item.data)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:  # Report mid-stream failures instead of silently closing the stream
+            yield emitter.emit("error", {"message": str(exc)})
+            yield emitter.emit("response.failed", {"response": {**response_meta, "status": "failed"}})
+            return
 
-    text = "".join(answer_parts)
-    item_id = f"msg_{uuid4().hex}"
-    yield emitter.emit(
-        "response.output_text.done",
-        {"item_id": item_id, "output_index": 0, "content_index": 0, "text": text},
-    )
-    output = [
-        {
-            "id": item_id,
-            "type": "message",
-            "role": "assistant",
-            "status": "completed",
-            "content": [{"type": "output_text", "text": text}],
-        }
-    ]
-    yield emitter.emit("response.completed", {"response": {**response_meta, "status": "completed", "output": output}})
+        text = "".join(answer_parts)
+        item_id = f"msg_{uuid4().hex}"
+        yield emitter.emit(
+            "response.output_text.done",
+            {"item_id": item_id, "output_index": 0, "content_index": 0, "text": text},
+        )
+        output = [
+            {
+                "id": item_id,
+                "type": "message",
+                "role": "assistant",
+                "status": "completed",
+                "content": [{"type": "output_text", "text": text}],
+            }
+        ]
+        yield emitter.emit("response.completed", {"response": {**response_meta, "status": "completed", "output": output}})
 
 
 def react_sse_response(

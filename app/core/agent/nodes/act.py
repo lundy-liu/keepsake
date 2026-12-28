@@ -25,5 +25,5 @@ async def act(state: GraphState, writer: StreamWriter, *, tools: ToolRegistry) -
     observation = await tools.dispatch(action.name, action.arguments)
     return {
         "observation": observation,
-        "trace": state["trace"] + [{"step": state["steps"], "observation": observation}],
+        "trace": state["trace"] + [{"step": state["steps"], "observation": observation.content}],
     }

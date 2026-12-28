@@ -12,10 +12,16 @@ from app.core.agent.state import GraphState
 
 async def observe(state: GraphState, writer: StreamWriter) -> dict[str, Any]:
     """Emit the observation event, append it to messages, and advance the step count."""
-    writer(ReactEvent("response.react.observation", {"output": state["observation"]}))
+    result = state["observation"]
+    payload: dict[str, Any] = {"output": result.content, "ok": result.ok}
+    if result.data is not None:
+        payload["data"] = result.data
+    if result.error is not None:
+        payload["error"] = result.error
+    writer(ReactEvent("response.react.observation", payload))
     return {
-        "messages": state["messages"] + [{"role": "user", "content": f"Observation: {state['observation']}"}],
+        "messages": state["messages"] + [{"role": "user", "content": f"Observation: {result.content}"}],
         "steps": state["steps"] + 1,
         "action": None,
-        "observation": "",
+        "observation": None,
     }

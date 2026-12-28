@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol, TypedDict
+from typing import Any, Protocol, TypedDict, runtime_checkable
 
 from app.contracts import ChatContext
+from app.core.tools.base import ToolResult
 
 
 @dataclass
@@ -31,19 +32,20 @@ class ContextBundle:
 
 
 class LLMProvider(Protocol):
-    """Async LLM endpoint used by the reason node."""
+    """Async LLM endpoint used by the planner node."""
 
     async def complete(
         self, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
     ) -> LLMResult: ...
 
 
+@runtime_checkable
 class ToolRegistry(Protocol):
     """Tool dispatcher used by the act node."""
 
     def specs(self) -> list[dict[str, Any]]: ...
 
-    async def dispatch(self, name: str, arguments: dict[str, Any]) -> str: ...
+    async def dispatch(self, name: str, arguments: dict[str, Any]) -> ToolResult: ...
 
 
 class GraphState(TypedDict, total=False):
@@ -54,7 +56,7 @@ class GraphState(TypedDict, total=False):
     messages: list[dict[str, Any]]
     thought: str
     action: ToolCall | None
-    observation: str
+    observation: ToolResult
     answer: str
     steps: int
     done: bool

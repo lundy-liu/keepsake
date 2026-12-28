@@ -9,7 +9,7 @@ Lifecycle events are emitted by the SSE adapter:
 Content events are yielded by the ReActRunner:
     response.reasoning_text.delta   # Thought:     {"delta": "..."}
     response.output_item.added      # Action:      {"item": {"type": "function_call", ...}}
-    response.react.observation      # Observation: {"output": "..."} (Keepsake extension)
+    response.react.observation      # Observation: {"output": "...", "ok": bool, "data"?: ..., "error"?: ...}
     response.output_text.delta      # Answer:      {"delta": "..."}
 """
 

@@ -1,15 +1,18 @@
-"""Node: call the LLM to produce a Thought plus an Action or a Final Answer."""
+"""Node: call the LLM, parse the ReAct step, and enforce step/loop guards."""
 
 from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import Any, Literal
 
 from langgraph.types import StreamWriter
 
 from app.contracts import ReactEvent
 from app.core.agent.state import GraphState, LLMProvider, ToolCall
+
+DEFAULT_MAX_STEPS = 8
+FALLBACK_ANSWER = "I'm not sure I can finish this right now. Could you say a bit more?"
 
 _THOUGHT = re.compile(r"Thought:\s*(.+)", re.IGNORECASE)
 _ACTION = re.compile(r"Action:\s*([A-Za-z_][A-Za-z0-9_]*)", re.IGNORECASE)
@@ -39,24 +42,46 @@ def parse_react_output(content: str, tool_calls: list[ToolCall]) -> tuple[str, T
     return thought.group(1).strip() if thought else "", None, answer
 
 
-async def reason(
+def _duplicate_action(state: GraphState, action: ToolCall) -> bool:
+    signature = (action.name, json.dumps(action.arguments, sort_keys=True, ensure_ascii=False))
+    return any(
+        (entry.get("action") is not None)
+        and (entry["action"].name, json.dumps(entry["action"].arguments, sort_keys=True, ensure_ascii=False))
+        == signature
+        for entry in state["trace"][:-1]
+    )
+
+
+async def planner(
     state: GraphState,
     writer: StreamWriter,
     *,
     llm: LLMProvider,
     tools: list[dict[str, Any]],
+    max_steps: int = DEFAULT_MAX_STEPS,
 ) -> dict[str, Any]:
-    """Emit the Thought delta and record either the next Action or the Final Answer."""
+    """Produce the next action or final answer, guarded by step budget and loop detection."""
     result = await llm.complete(state["messages"], tools)
     thought, action, answer = parse_react_output(result.content, result.tool_calls)
-
     if thought:
         writer(ReactEvent("response.reasoning_text.delta", {"delta": thought}))
+
+    done = action is None
+    if action is not None and (state["steps"] >= max_steps or _duplicate_action(state, action)):
+        action = None
+        answer = FALLBACK_ANSWER
+        done = True
 
     return {
         "thought": thought,
         "action": action,
         "answer": answer,
+        "done": done,
         "messages": state["messages"] + [{"role": "assistant", "content": result.content}],
         "trace": state["trace"] + [{"step": state["steps"], "thought": thought, "action": action}],
     }
+
+
+def route_after_planner(state: GraphState) -> Literal["act", "respond"]:
+    """Conditional edge: `respond` when done, otherwise `act`."""
+    return "respond" if state.get("done") else "act"
